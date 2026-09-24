@@ -49,6 +49,10 @@ const REQUIRED = [
   "OFFLINE_GROUP_KEY",
   "UNGROUPED_GROUP_KEY",
   "groupMembersByRole",
+  // permissions (folders)
+  "describeFolderRules",
+  "folderFollowNote",
+  "folderPhrase",
 ];
 
 // Types are erased at runtime, so they are checked against the .d.ts instead.

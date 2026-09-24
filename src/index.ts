@@ -77,3 +77,9 @@ export {
   type GroupableRole,
   type MemberGroup,
 } from "./members/groups.js";
+
+export {
+  describeFolderRules,
+  folderFollowNote,
+  folderPhrase,
+} from "./permissions/folderRules.js";
