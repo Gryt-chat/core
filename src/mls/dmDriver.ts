@@ -50,7 +50,10 @@ import type { MlsAddOwnDeviceOptions, MlsDmDiagnostics, MlsGroupPosition, MlsOwn
 /** Devices per person per server. Must match the server's MLS_MAX_DEVICES, or extra devices are left out quietly. */
 const MLS_MAX_DEVICES_PER_PERSON = 100;
 const COMMIT_ATTEMPTS = 5;
-const OWN_DEVICE_ADDS_AT_ONCE = 4;
+const OWN_DEVICE_ADDS_AT_ONCE = 20;
+/** A link-path call that comes back `rate_limited` waits `retryAfterMs` and goes again, this many times, if the wait is under the cap. */
+const RATE_LIMIT_RETRIES = 4;
+const RATE_LIMIT_MAX_WAIT_MS = 15_000;
 /** socket.io closes the connection on a packet with more than 10 binary parts (GRYT-1522). */
 const MAX_BINARY_PARTS = 10;
 const LOG_PAGE = MAX_BINARY_PARTS;
@@ -153,18 +156,23 @@ export function createMlsDmDriver(options: MlsDmDriverOptions): MlsDmDriver {
   let removed = false;
   const removedError = (r?: MlsRefusal) =>
     new MlsDriverError("device_removed", "This device was removed from encrypted messages on this server.", r);
-  function stopOnRemoval<Req, Res extends object>(call: (req: Req) => Promise<MlsReply<Res>>) {
+  // Sends fail at once on rate_limited, so a later message can't overtake one that's waiting.
+  function guarded<Req, Res extends object>(call: (req: Req) => Promise<MlsReply<Res>>, retry = false) {
     return async (req: Req): Promise<MlsReply<Res>> => {
-      if (removed) throw removedError();
-      const r = await call(req);
-      if (!r.ok && r.error === "device_removed") {
-        if (!removed) {
-          removed = true;
-          events.onDeviceRemoved?.();
+      for (let tries = 0; ; tries++) {
+        if (removed) throw removedError();
+        const r = await call(req);
+        if (!r.ok && r.error === "device_removed") {
+          if (!removed) {
+            removed = true;
+            events.onDeviceRemoved?.();
+          }
+          throw removedError(r);
         }
-        throw removedError(r);
+        const wait = !r.ok && r.error === "rate_limited" ? Number(r.retryAfterMs ?? 1000) : NaN;
+        if (!retry || !(wait >= 0 && wait <= RATE_LIMIT_MAX_WAIT_MS) || tries >= RATE_LIMIT_RETRIES) return r;
+        await new Promise((resolve) => setTimeout(resolve, wait));
       }
-      return r;
     };
   }
   const raw = options.transport;
@@ -173,20 +181,20 @@ export function createMlsDmDriver(options: MlsDmDriverOptions): MlsDmDriver {
   const rawGetGroupInfo = raw.getGroupInfo?.bind(raw);
   const rawReplaceGroup = raw.replaceGroup?.bind(raw);
   const transport: MlsTransport = {
-    publishKeyPackages: stopOnRemoval((req) => raw.publishKeyPackages(req)),
-    claimKeyPackages: stopOnRemoval((req) => raw.claimKeyPackages(req)),
-    listDevices: stopOnRemoval((req) => raw.listDevices(req)),
-    removeDevice: stopOnRemoval((req) => raw.removeDevice(req)),
-    createGroup: stopOnRemoval((req) => raw.createGroup(req)),
-    commit: stopOnRemoval((req) => raw.commit(req)),
-    send: stopOnRemoval((req) => raw.send(req)),
-    fetchLog: stopOnRemoval((req) => raw.fetchLog(req)),
-    sync: stopOnRemoval((req) => raw.sync(req)),
-    ackWelcomes: stopOnRemoval((req) => raw.ackWelcomes(req)),
-    ...(rawRequestAdd ? { requestAdd: stopOnRemoval(rawRequestAdd) } : {}),
-    ...(rawPutGroupInfo ? { putGroupInfo: stopOnRemoval(rawPutGroupInfo) } : {}),
-    ...(rawGetGroupInfo ? { getGroupInfo: stopOnRemoval(rawGetGroupInfo) } : {}),
-    ...(rawReplaceGroup ? { replaceGroup: stopOnRemoval(rawReplaceGroup) } : {}),
+    publishKeyPackages: guarded((req) => raw.publishKeyPackages(req), true),
+    claimKeyPackages: guarded((req) => raw.claimKeyPackages(req), true),
+    listDevices: guarded((req) => raw.listDevices(req)),
+    removeDevice: guarded((req) => raw.removeDevice(req)),
+    createGroup: guarded((req) => raw.createGroup(req)),
+    commit: guarded((req) => raw.commit(req), true),
+    send: guarded((req) => raw.send(req)),
+    fetchLog: guarded((req) => raw.fetchLog(req), true),
+    sync: guarded((req) => raw.sync(req), true),
+    ackWelcomes: guarded((req) => raw.ackWelcomes(req), true),
+    ...(rawRequestAdd ? { requestAdd: guarded(rawRequestAdd) } : {}),
+    ...(rawPutGroupInfo ? { putGroupInfo: guarded(rawPutGroupInfo, true) } : {}),
+    ...(rawGetGroupInfo ? { getGroupInfo: guarded(rawGetGroupInfo) } : {}),
+    ...(rawReplaceGroup ? { replaceGroup: guarded(rawReplaceGroup) } : {}),
   };
   const scope = asIdentityScope(options.scope);
   const trusts = new Map<string, MlsTrust>();

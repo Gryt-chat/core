@@ -100,6 +100,31 @@ async function pairingSetup() {
 }
 
 describe("adding your own new device (pairing)", () => {
+  it("doesn't retry a rate_limited send, so it fails at once and nothing overtakes it", async () => {
+    const { dm, laptop } = await pairingSetup();
+    let sends = 0;
+    const inner = laptop.transport.send.bind(laptop.transport);
+    laptop.transport.send = async (req) => (++sends === 1 ? { ok: false, error: "rate_limited", message: "Too fast.", retryAfterMs: 5 } : inner(req));
+    await assert.rejects(laptop.driver.send(dm, "mia", text("for fort")), (e: unknown) => e instanceof MlsDriverError && e.refusal?.error === "rate_limited");
+    assert.equal(sends, 1);
+  });
+
+  it("waits out a rate_limited claim and commit, and still adds the device", async () => {
+    const { dm, laptop, desk, publishDesk, fake } = await pairingSetup();
+    await publishDesk();
+    const calls = { claimKeyPackages: 0, commit: 0 };
+    for (const method of ["claimKeyPackages", "commit"] as const) {
+      const inner = laptop.transport[method].bind(laptop.transport) as (req: unknown) => Promise<unknown>;
+      (laptop.transport as unknown as Record<string, (req: unknown) => Promise<unknown>>)[method] = async (req) =>
+        ++calls[method] === 1 ? { ok: false, error: "rate_limited", message: "Too fast.", retryAfterMs: 5 } : inner(req);
+    }
+    const [result] = await laptop.driver.addOwnDevice(desk.id());
+    await fake.settle();
+    assert.equal(result.conversationId, dm);
+    assert.equal(result.outcome, "added");
+    assert.deepEqual(calls, { claimKeyPackages: 2, commit: 2 });
+  });
+
   it("adds the new device to all three DMs, with progress for each", async () => {
     const fake = new FakeDeliveryService(SCOPE);
     const laptop = device(fake, "kari", "laptop");
