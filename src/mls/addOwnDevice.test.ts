@@ -100,6 +100,15 @@ async function pairingSetup() {
 }
 
 describe("adding your own new device (pairing)", () => {
+  it("doesn't retry a rate_limited send, so it fails at once and nothing overtakes it", async () => {
+    const { dm, laptop } = await pairingSetup();
+    let sends = 0;
+    const inner = laptop.transport.send.bind(laptop.transport);
+    laptop.transport.send = async (req) => (++sends === 1 ? { ok: false, error: "rate_limited", message: "Too fast.", retryAfterMs: 5 } : inner(req));
+    await assert.rejects(laptop.driver.send(dm, "mia", text("for fort")), (e: unknown) => e instanceof MlsDriverError && e.refusal?.error === "rate_limited");
+    assert.equal(sends, 1);
+  });
+
   it("waits out a rate_limited claim and commit, and still adds the device", async () => {
     const { dm, laptop, desk, publishDesk, fake } = await pairingSetup();
     await publishDesk();
