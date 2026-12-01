@@ -100,6 +100,22 @@ async function pairingSetup() {
 }
 
 describe("adding your own new device (pairing)", () => {
+  it("waits out a rate_limited claim and commit, and still adds the device", async () => {
+    const { dm, laptop, desk, publishDesk, fake } = await pairingSetup();
+    await publishDesk();
+    const calls = { claimKeyPackages: 0, commit: 0 };
+    for (const method of ["claimKeyPackages", "commit"] as const) {
+      const inner = laptop.transport[method].bind(laptop.transport) as (req: unknown) => Promise<unknown>;
+      (laptop.transport as unknown as Record<string, (req: unknown) => Promise<unknown>>)[method] = async (req) =>
+        ++calls[method] === 1 ? { ok: false, error: "rate_limited", message: "Too fast.", retryAfterMs: 5 } : inner(req);
+    }
+    const [result] = await laptop.driver.addOwnDevice(desk.id());
+    await fake.settle();
+    assert.equal(result.conversationId, dm);
+    assert.equal(result.outcome, "added");
+    assert.deepEqual(calls, { claimKeyPackages: 2, commit: 2 });
+  });
+
   it("adds the new device to all three DMs, with progress for each", async () => {
     const fake = new FakeDeliveryService(SCOPE);
     const laptop = device(fake, "kari", "laptop");
