@@ -158,21 +158,44 @@ export function createMlsDmDriver(options: MlsDmDriverOptions): MlsDmDriver {
     new MlsDriverError("device_removed", "This device was removed from encrypted messages on this server.", r);
   // Sends fail at once on rate_limited, so a later message can't overtake one that's waiting.
   function guarded<Req, Res extends object>(call: (req: Req) => Promise<MlsReply<Res>>, retry = false) {
-    return async (req: Req): Promise<MlsReply<Res>> => {
-      for (let tries = 0; ; tries++) {
-        if (removed) throw removedError();
-        const r = await call(req);
-        if (!r.ok && r.error === "device_removed") {
-          if (!removed) {
-            removed = true;
-            events.onDeviceRemoved?.();
-          }
-          throw removedError(r);
+    const once = async (req: Req): Promise<MlsReply<Res>> => {
+      if (removed) throw removedError();
+      const r = await call(req);
+      if (!r.ok && r.error === "device_removed") {
+        if (!removed) {
+          removed = true;
+          events.onDeviceRemoved?.();
         }
-        const wait = !r.ok && r.error === "rate_limited" ? Number(r.retryAfterMs ?? 1000) : NaN;
-        if (!retry || !(wait >= 0 && wait <= RATE_LIMIT_MAX_WAIT_MS) || tries >= RATE_LIMIT_RETRIES) return r;
-        await new Promise((resolve) => setTimeout(resolve, wait));
+        throw removedError(r);
       }
+      return r;
+    };
+    const waitOf = (r: MlsReply<Res>) => (!r.ok && r.error === "rate_limited" ? Number(r.retryAfterMs ?? 1000) : NaN);
+    // Once refused, calls go one at a time until the queue empties: retried in parallel, they take each other's turn.
+    const lane = keyedQueue();
+    let queued = 0;
+    const inTurn = (req: Req, refusal?: MlsReply<Res>) => {
+      queued++;
+      return lane("", async () => {
+        try {
+          let r = refusal ?? (await once(req));
+          for (let tries = 0; tries < RATE_LIMIT_RETRIES; tries++) {
+            const wait = waitOf(r);
+            if (!(wait >= 0 && wait <= RATE_LIMIT_MAX_WAIT_MS)) break;
+            await new Promise((resolve) => setTimeout(resolve, wait));
+            r = await once(req);
+          }
+          return r;
+        } finally {
+          queued--;
+        }
+      });
+    };
+    return async (req: Req): Promise<MlsReply<Res>> => {
+      if (!retry) return once(req);
+      if (queued > 0) return inTurn(req);
+      const r = await once(req);
+      return Number.isNaN(waitOf(r)) ? r : inTurn(req, r);
     };
   }
   const raw = options.transport;
