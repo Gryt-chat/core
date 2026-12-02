@@ -19,7 +19,7 @@ import { mlsPinsFromPeerPins } from "./pins.ts";
 
 const SCOPE = asIdentityScope("srv:pairing-test");
 const seedOf = (n: number) => Uint8Array.from({ length: 32 }, (_, i) => (i * n + n) % 251);
-const SEEDS: Record<string, Uint8Array> = { kari: seedOf(3), mia: seedOf(5), mallory: seedOf(7), per: seedOf(11) };
+const SEEDS: Record<string, Uint8Array> = { kari: seedOf(3), mia: seedOf(5), mallory: seedOf(7), per: seedOf(11), ana: seedOf(13), eli: seedOf(17), noor: seedOf(19), ravi: seedOf(23) };
 const text = (s: string) => new TextEncoder().encode(s);
 const read = (m: MlsDecryptedMessage) => new TextDecoder().decode(m.plaintext);
 
@@ -123,6 +123,35 @@ describe("adding your own new device (pairing)", () => {
     assert.equal(result.conversationId, dm);
     assert.equal(result.outcome, "added");
     assert.deepEqual(calls, { claimKeyPackages: 2, commit: 2 });
+  });
+
+  it("takes turns once claims are refused, so a link past the budget still reaches every DM", async () => {
+    const fake = new FakeDeliveryService(SCOPE);
+    const laptop = device(fake, "kari", "laptop");
+    const peers = Object.keys(SEEDS).filter((who) => who !== "kari").map((who) => ({ who, dm: fake.dm("kari", who), d: device(fake, who, "phone") }));
+    await laptop.driver.start();
+    for (const p of peers) await p.d.driver.start();
+    for (const p of peers) await laptop.driver.send(p.dm, p.who, text(`hei ${p.who}`));
+    await fake.settle();
+    const desk = device(fake, "kari", "desk");
+    await desk.driver.start();
+    await fake.settle();
+
+    // One claim per 30 ms, and a refusal costs nothing: the server's limiter.
+    let free = 0;
+    let refusals = 0;
+    const inner = laptop.transport.claimKeyPackages.bind(laptop.transport);
+    laptop.transport.claimKeyPackages = async (req) => {
+      const now = Date.now();
+      if (now < free) return refusals++, { ok: false, error: "rate_limited", message: "Too fast.", retryAfterMs: free - now };
+      free = now + 30;
+      return inner(req);
+    };
+    const results = await laptop.driver.addOwnDevice(desk.id());
+    await fake.settle();
+
+    assert.ok(refusals > 0);
+    assert.deepEqual(results.map((r) => r.outcome), peers.map(() => "added"));
   });
 
   it("adds the new device to all three DMs, with progress for each", async () => {
