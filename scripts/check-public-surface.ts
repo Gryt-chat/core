@@ -80,6 +80,8 @@ const REQUIRED = [
   "OWN_MEMBER_IDS_KEY",
   "OwnMemberIdChanged",
   "ownMemberIdFor",
+  "noteAccountSignIn",
+  "noteGuestClaim",
   "decodeMlsDmContent",
   "dmNotificationLine",
   "historyBatches",
