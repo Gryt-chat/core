@@ -80,6 +80,7 @@ const REQUIRED = [
   "OWN_MEMBER_IDS_KEY",
   "OwnMemberIdChanged",
   "ownMemberIdFor",
+  "forgetOwnMemberId",
   "decodeMlsDmContent",
   "dmNotificationLine",
   "historyBatches",

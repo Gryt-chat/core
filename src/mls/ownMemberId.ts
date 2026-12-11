@@ -1,4 +1,4 @@
-/** Your own member id per scope, kept by the app. Async so either app's storage fits. */
+/** Your own member id per scope and identity key, kept by the app. Async so either app's storage fits. */
 export interface OwnMemberIdStore {
   read(): Record<string, string> | Promise<Record<string, string>>;
   write(ids: Record<string, string>): void | Promise<void>;
@@ -15,13 +15,20 @@ export class OwnMemberIdChanged extends Error {
 }
 
 /**
- * The id to sign a binding's `sub` with (GRYT-2689). The token's id is read unverified, so the first
- * one per scope is kept and a later different one throws: else a server could have you prove keys for a phantom.
+ * The id to sign a binding's `sub` with (GRYT-2689). The token's id is read unverified, so the first one per
+ * scope and identity key (`thumbprint`) is kept and a later different one throws. A new seed starts afresh.
  */
-export async function ownMemberIdFor(store: OwnMemberIdStore, scope: string, fromToken: string): Promise<string> {
+export async function ownMemberIdFor(store: OwnMemberIdStore, scope: string, thumbprint: string, fromToken: string): Promise<string> {
   const ids = await store.read();
-  const pinned = ids[scope];
-  if (pinned === undefined) await store.write({ ...ids, [scope]: fromToken });
+  const key = `${scope} ${thumbprint}`;
+  const pinned = ids[key];
+  if (pinned === undefined) await store.write({ ...ids, [key]: fromToken });
   else if (pinned !== fromToken) throw new OwnMemberIdChanged();
   return fromToken;
+}
+
+/** Forgets the kept ids for `scope`, after a guest merges into an account there and the id moves with it. */
+export async function forgetOwnMemberId(store: OwnMemberIdStore, scope: string): Promise<void> {
+  const ids = await store.read();
+  await store.write(Object.fromEntries(Object.entries(ids).filter(([key]) => !key.startsWith(`${scope} `))));
 }
