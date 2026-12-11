@@ -14,6 +14,7 @@ import {
   mlsGroupInfoForJoining,
   mlsGroupInfoDeviceIds,
   mlsGroupMembers,
+  mlsMessageSender,
   mlsWelcomeRefs,
   processMlsMessage,
   readDeviceCertificate,
@@ -456,32 +457,42 @@ export function createMlsDmDriver(options: MlsDmDriverOptions): MlsDmDriver {
           events.onUndecryptable?.({ conversationId: open.rec.conversationId, seq: e.seq, reason: "bad_proposal" });
         }
       }
-    } else if (e.senderServerUserId === self && e.senderDeviceId === d.deviceId) {
-      // A send whose answer never came: the log says it landed, so it isn't sent again.
-      for (const f of flights) {
-        if (f.conversationId === open.rec.conversationId && f.seq === null && f.message && sameBytes(f.message, e.data)) f.seq = e.seq;
-      }
-    } else if (e.epoch >= open.rec.joinedEpoch) {
-      let plaintext: Uint8Array | null = null;
-      try {
-        const r = await processMlsMessage(open.state, e.data);
-        if (r.kind !== "application") throw new Error("Not an application message.");
-        open.state = r.state;
-        plaintext = r.plaintext;
-      } catch {
-        events.onUndecryptable?.({ conversationId: open.rec.conversationId, seq: e.seq, reason: "undecryptable" });
-      }
-      if (plaintext) {
-        await events.onMessage({
-          conversationId: open.rec.conversationId,
-          seq: e.seq,
-          epoch: e.epoch,
-          senderServerUserId: e.senderServerUserId,
-          senderDeviceId: e.senderDeviceId,
-          plaintext,
-          createdAt: e.createdAt,
-        });
-        await markSeen(e.senderServerUserId);
+    } else {
+      const sender = await mlsMessageSender(open.state, e.data, scope).catch(() => null);
+      // By leaf key, which nobody else can sign a leaf with: a device id is whatever its owner chose.
+      if (sender && sameBytes(sender.leafSignatureKey, d.publicKey)) {
+        // A send whose answer never came: the log says it landed, so it isn't sent again.
+        for (const f of flights) {
+          if (f.conversationId === open.rec.conversationId && f.seq === null && f.message && sameBytes(f.message, e.data)) f.seq = e.seq;
+        }
+      } else if (e.epoch >= open.rec.joinedEpoch) {
+        let message: { plaintext: Uint8Array; person: string; deviceId: string } | null = null;
+        try {
+          const r = await processMlsMessage(open.state, e.data);
+          if (r.kind !== "application") throw new Error("Not an application message.");
+          // Kept even when refused below: processing zeroed the key it used in the old state.
+          open.state = r.state;
+          // Who sent it is the leaf whose signature was just checked, never the server's label for it.
+          const person = sender && (await pins.personOf(open.rec.conversationId, sender.personPublicKey));
+          if (!sender || !person || person !== e.senderServerUserId || sender.deviceId !== e.senderDeviceId) {
+            throw new Error("The log names a different sender from the message.");
+          }
+          message = { plaintext: r.plaintext, person, deviceId: sender.deviceId };
+        } catch {
+          events.onUndecryptable?.({ conversationId: open.rec.conversationId, seq: e.seq, reason: "undecryptable" });
+        }
+        if (message) {
+          await events.onMessage({
+            conversationId: open.rec.conversationId,
+            seq: e.seq,
+            epoch: e.epoch,
+            senderServerUserId: message.person,
+            senderDeviceId: message.deviceId,
+            plaintext: message.plaintext,
+            createdAt: e.createdAt,
+          });
+          await markSeen(message.person);
+        }
       }
     }
     await save(open, e.seq);

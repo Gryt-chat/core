@@ -2,13 +2,17 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
+  addMlsMembers,
   asIdentityScope,
   base64Url,
   createMlsDevice,
   decodeMlsGroupState,
   derivePersonKeyPair,
+  encryptMlsMessage,
   generateDmPreviewKeyPair,
   generateMlsKeyPackage,
+  joinMlsGroup,
+  mlsGroupInfo,
   mlsGroupMembers,
   openAttachment,
   openDmPreview,
@@ -258,6 +262,65 @@ describe("MLS DM driver", () => {
     await mia.driver.send(dm, "kari", text("back"));
     await fake.settle();
     assert.deepEqual(phone.texts(), [...Array.from({ length: 130 }, (_, i) => `kari: ${i + 121}`), "mia: back"]);
+  });
+
+  it("files a message under the device that signed it, and refuses one the log labels otherwise (GRYT-2682)", async () => {
+    const fake = new FakeDeliveryService(SCOPE);
+    const dm = fake.dm("kari", "mia");
+    const kari = device(fake, "kari", "laptop");
+    const mia = device(fake, "mia", "phone");
+    await kari.driver.start();
+    await mia.driver.start();
+    await kari.driver.send(dm, "mia", text("before"));
+    await fake.settle();
+
+    mia.socket.online = false;
+    for (const t of ["as mia's own", "as another device", "as another person", "as itself"]) await kari.driver.send(dm, "mia", text(t));
+    const [own, other, person] = fake.groups.get(dm)!.log.slice(-4);
+    Object.assign(own, { senderServerUserId: "mia", senderDeviceId: mia.store.device!.deviceId });
+    other.senderDeviceId = "some-other-device";
+    person.senderServerUserId = "mia";
+
+    mia.socket.online = true;
+    await mia.driver.start();
+    await fake.settle();
+    assert.deepEqual(mia.texts(), ["kari: before", "kari: as itself"]);
+    assert.deepEqual(mia.undecryptable.map((u) => u.seq), [own.seq, other.seq, person.seq]);
+    assert.ok(mia.messages.every((m) => m.senderDeviceId === kari.store.device!.deviceId));
+
+    await kari.driver.send(dm, "mia", text("after"));
+    await fake.settle();
+    assert.deepEqual(mia.texts().at(-1), "kari: after", "a refused message broke the next one from that device");
+  });
+
+  it("doesn't take a peer's leaf that carries this device's id for its own send (GRYT-2682)", async () => {
+    const fake = new FakeDeliveryService(SCOPE);
+    const dm = fake.dm("kari", "mia");
+    const kari = device(fake, "kari", "laptop");
+    const mia = device(fake, "mia", "phone");
+    await kari.driver.start();
+    await mia.driver.start();
+    await kari.driver.send(dm, "mia", text("before"));
+    await fake.settle();
+
+    // The driver never adds a second leaf with an id already in the tree, so this one is added by hand.
+    const trust = { scope: SCOPE, trustPersonKey: () => true };
+    const state = decodeMlsGroupState(kari.store.groups.get(dm)!.state, trust);
+    const twin = createMlsDevice({ seed: SEEDS.kari, scope: SCOPE, deviceName: "twin", deviceId: mia.store.device!.deviceId });
+    const kp = await generateMlsKeyPackage(twin);
+    const added = await addMlsMembers(state, [kp.keyPackage]);
+    const joined = await joinMlsGroup(added.welcome!, kp.keyPackage, kp.privatePackage, trust);
+    const sent = await encryptMlsMessage(joined, text("from a leaf with your id"));
+    const g = fake.groups.get(dm)!;
+    const epoch = Number(mlsGroupInfo(state).epoch);
+    for (const [kind, at, data] of [["commit", epoch, added.commit], ["application", epoch + 1, sent.message]] as const) {
+      g.log.push({ conversationId: dm, groupId: g.groupId, seq: ++g.headSeq, kind, epoch: at, senderServerUserId: "kari", senderDeviceId: twin.deviceId, data, createdAt: new Date().toISOString() });
+    }
+    g.epoch = epoch + 1;
+
+    await mia.driver.start();
+    await fake.settle();
+    assert.deepEqual(mia.texts(), ["kari: before", "kari: from a leaf with your id"]);
   });
 
   it("removes a device its owner removed, and that device learns it is out", async () => {
