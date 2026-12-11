@@ -43,7 +43,7 @@
     "access": "public"
   },
   "dependencies": {
-    "@gryt/crypto": "0.17.2",
+    "@gryt/crypto": "0.17.3",
     "@noble/hashes": "^2.3.0"
   }
 }
