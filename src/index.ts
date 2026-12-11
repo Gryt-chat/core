@@ -98,7 +98,7 @@ export {
 
 export { createMlsDmDriver, MlsDriverError, type MlsDriverErrorCode } from "./mls/dmDriver.js";
 export { mlsPinsFromPeerPins } from "./mls/pins.js";
-export { forgetOwnMemberId, OWN_MEMBER_IDS_KEY, OwnMemberIdChanged, ownMemberIdFor, type OwnMemberIdStore } from "./mls/ownMemberId.js";
+export { OWN_MEMBER_IDS_KEY, OwnMemberIdChanged, ownMemberIdFor, type OwnMemberIdStore } from "./mls/ownMemberId.js";
 export { reencryptedId, reencryptMine, type ReencryptCandidate, type ReencryptDeps } from "./mls/reencrypt.js";
 export {
   decodeMlsDmContent,

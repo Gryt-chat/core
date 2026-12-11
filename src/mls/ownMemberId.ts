@@ -26,9 +26,3 @@ export async function ownMemberIdFor(store: OwnMemberIdStore, scope: string, thu
   else if (pinned !== fromToken) throw new OwnMemberIdChanged();
   return fromToken;
 }
-
-/** Forgets the kept ids for `scope`, after a guest merges into an account there and the id moves with it. */
-export async function forgetOwnMemberId(store: OwnMemberIdStore, scope: string): Promise<void> {
-  const ids = await store.read();
-  await store.write(Object.fromEntries(Object.entries(ids).filter(([key]) => !key.startsWith(`${scope} `))));
-}
