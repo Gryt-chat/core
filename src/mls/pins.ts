@@ -1,4 +1,4 @@
-import { asIdentityScope, base64Url, getPeerPin, trustPinnedPersonKeys, type PeerPinStore } from "@gryt/crypto";
+import { asIdentityScope, base64Url, getPeerPin, provenForAnother, trustPinnedPersonKeys, type PeerPinStore } from "@gryt/crypto";
 
 import type { MlsPins } from "./interfaces.js";
 
@@ -13,6 +13,7 @@ export function mlsPinsFromPeerPins({
   ownPersonKey,
   membersOf,
   seen,
+  requireProof = false,
 }: {
   store: PeerPinStore;
   scope: string;
@@ -24,14 +25,22 @@ export function mlsPinsFromPeerPins({
   membersOf(conversationId: string): readonly string[] | Promise<readonly string[]>;
   /** Decision 4's record, kept by the app: a peer pin has no field for it yet. */
   seen: { has(serverUserId: string): boolean | Promise<boolean>; add(serverUserId: string): void | Promise<void> };
+  /** Only person keys a member proved as theirs (GRYT-2689). Off until legacy bindings are gone. */
+  requireProof?: boolean;
 }): MlsPins {
   const identityScope = asIdentityScope(scope);
   const own = base64Url(ownPersonKey);
+  const holds = (id: string, presented: string) => {
+    const pin = getPeerPin(store, identityScope, id);
+    // A key another member proved too, listed here or not, is a conflict and names nobody.
+    return pin?.personPublicKey === presented && (!requireProof || pin.personProvenAt !== undefined) &&
+      !provenForAnother(store, identityScope, id, "person", presented);
+  };
   return {
     async personOf(conversationId, personPublicKey) {
       const presented = base64Url(personPublicKey);
       const members = await membersOf(conversationId);
-      const peers = [...new Set(members)].filter((id) => id !== serverUserId && getPeerPin(store, identityScope, id)?.personPublicKey === presented);
+      const peers = [...new Set(members)].filter((id) => id !== serverUserId && holds(id, presented));
       const matches = presented === own ? [serverUserId, ...peers] : peers;
       // A key pinned to two people names neither of them.
       return matches.length === 1 ? matches[0] : null;
@@ -39,7 +48,7 @@ export function mlsPinsFromPeerPins({
     trustFor(conversationId) {
       return async (certificate) => {
         const memberIds = await membersOf(conversationId);
-        return trustPinnedPersonKeys({ store, scope: identityScope, memberIds, ownPersonKey })(certificate);
+        return trustPinnedPersonKeys({ store, scope: identityScope, memberIds, ownPersonKey, requireProof })(certificate);
       };
     },
     seenOnMls: (id) => seen.has(id),
