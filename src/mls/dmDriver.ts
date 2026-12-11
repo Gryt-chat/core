@@ -459,7 +459,8 @@ export function createMlsDmDriver(options: MlsDmDriverOptions): MlsDmDriver {
       }
     } else {
       const sender = await mlsMessageSender(open.state, e.data, scope).catch(() => null);
-      if (sender?.deviceId === d.deviceId) {
+      // By leaf key, which nobody else can sign a leaf with: a device id is whatever its owner chose.
+      if (sender && sameBytes(sender.leafSignatureKey, d.publicKey)) {
         // A send whose answer never came: the log says it landed, so it isn't sent again.
         for (const f of flights) {
           if (f.conversationId === open.rec.conversationId && f.seq === null && f.message && sameBytes(f.message, e.data)) f.seq = e.seq;
