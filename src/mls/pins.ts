@@ -47,7 +47,8 @@ export function mlsPinsFromPeerPins({
     },
     trustFor(conversationId) {
       return async (certificate) => {
-        const memberIds = await membersOf(conversationId);
+        // Your own row is `ownPersonKey`; a stray pin on it must not count you twice.
+        const memberIds = (await membersOf(conversationId)).filter((id) => id !== serverUserId);
         return trustPinnedPersonKeys({ store, scope: identityScope, memberIds, ownPersonKey, requireProof })(certificate);
       };
     },
