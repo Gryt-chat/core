@@ -163,6 +163,8 @@ export interface MlsDeviceRecord {
   signKey: Uint8Array;
   publicKey: Uint8Array;
   certificate: Uint8Array;
+  /** Group id to the highest epoch a dropped copy reached. A Welcome or GroupInfo at or below it is refused. */
+  epochFloors?: Record<string, number>;
 }
 
 /** The private half of a published KeyPackage, found again by the ref a Welcome names. */
