@@ -38,6 +38,17 @@ describe("your own member id for signing (GRYT-2689)", () => {
     await assert.rejects(ownMemberIdFor(store, "srv:a", "k1", "phantom"), OwnMemberIdChanged, "the claim moved it twice");
   });
 
+  it("counts only the first claim sent per scope, since apps resend it on every join", async () => {
+    const store = memoryStore();
+    await ownMemberIdFor(store, "srv:a", "k1", "guest");
+    await noteGuestClaim(store, "srv:a");
+    await ownMemberIdFor(store, "srv:a", "k1", "account");
+    await noteGuestClaim(store, "srv:a");
+    await assert.rejects(ownMemberIdFor(store, "srv:a", "k1", "phantom"), OwnMemberIdChanged, "a resent claim moved it again");
+    await noteGuestClaim(store, "srv:b");
+    await ownMemberIdFor(store, "srv:b", "k1", "elsewhere");
+  });
+
   it("lets a sign-in move each scope's id once, without prev, for a decline or a skip", async () => {
     const store = memoryStore();
     await ownMemberIdFor(store, "srv:a", "k1", "guest_a");

@@ -30,9 +30,14 @@ export async function noteAccountSignIn(store: OwnMemberIdStore, now = Date.now(
   await store.write({ ...(await store.read()), [SIGNED_IN]: String(now) });
 }
 
-/** Call when this device sends a guest claim on `scope`: the next id there may change, once, and is signed as a move. */
+/**
+ * Call when this device sends a guest claim on `scope`: the next id there may change, once, and is signed as a move.
+ * Apps resend the claim on every join, so only the first send per scope counts until sign-out clears the store.
+ */
 export async function noteGuestClaim(store: OwnMemberIdStore, scope: string): Promise<void> {
-  await store.write({ ...(await store.read()), [`carry ${scope}`]: "1" });
+  const ids = await store.read();
+  if (ids[`carried ${scope}`] !== undefined) return;
+  await store.write({ ...ids, [`carry ${scope}`]: "1", [`carried ${scope}`]: "1" });
 }
 
 /**
