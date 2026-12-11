@@ -59,6 +59,20 @@ describe("person key pins and proof of possession (GRYT-2689)", () => {
     assert.equal(await pins.trustFor?.("dm")(certificate), false);
   });
 
+  it("names nobody when two rows proved the same key, even with one of them unlisted", async () => {
+    const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+    const identity = { identityPrivateKey: pair.privateKey, identityPublicJwk: await crypto.subtle.exportKey("jwk", pair.publicKey), scope: SCOPE };
+    const dm = deriveDmKeyPair(seedOf(7), SCOPE);
+    const phantom = {
+      serverUserId: "phantom",
+      dmKeyBinding: await signDmKeyBinding({ ...identity, dmPublicKey: dm.publicKey, serverUserId: "phantom", dmPrivateKey: dm.privateKey }),
+      personKeyBinding: await signPersonKeyBinding({ ...identity, personPublicKey: BOB.publicKey, serverUserId: "phantom", personPrivateKey: BOB.privateKey }),
+    };
+    const pins = await setup([{ serverUserId: "bob", ...(await bobsBindings(true)) }, phantom], ["phantom"], true);
+    assert.equal(await pins.personOf("dm", BOB.publicKey), null);
+    assert.equal(await pins.trustFor?.("dm")(certificate), false);
+  });
+
   it("with requireProof, treats a member on a legacy binding as not on MLS", async () => {
     const legacy = [{ serverUserId: "bob", ...(await bobsBindings(false)) }];
     assert.equal(await (await setup(legacy, ["bob"])).personOf("dm", BOB.publicKey), "bob");

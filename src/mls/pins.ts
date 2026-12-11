@@ -1,4 +1,4 @@
-import { asIdentityScope, base64Url, getPeerPin, trustPinnedPersonKeys, type PeerPinStore } from "@gryt/crypto";
+import { asIdentityScope, base64Url, getPeerPin, provenForAnother, trustPinnedPersonKeys, type PeerPinStore } from "@gryt/crypto";
 
 import type { MlsPins } from "./interfaces.js";
 
@@ -32,7 +32,9 @@ export function mlsPinsFromPeerPins({
   const own = base64Url(ownPersonKey);
   const holds = (id: string, presented: string) => {
     const pin = getPeerPin(store, identityScope, id);
-    return pin?.personPublicKey === presented && (!requireProof || pin.personProvenAt !== undefined);
+    // A key another member proved too, listed here or not, is a conflict and names nobody.
+    return pin?.personPublicKey === presented && (!requireProof || pin.personProvenAt !== undefined) &&
+      !provenForAnother(store, identityScope, id, "person", presented);
   };
   return {
     async personOf(conversationId, personPublicKey) {
