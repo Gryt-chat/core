@@ -30,9 +30,11 @@ export function mlsPinsFromPeerPins({
   return {
     async personOf(conversationId, personPublicKey) {
       const presented = base64Url(personPublicKey);
-      if (presented === own) return serverUserId;
       const members = await membersOf(conversationId);
-      return members.find((id) => id !== serverUserId && getPeerPin(store, identityScope, id)?.personPublicKey === presented) ?? null;
+      const peers = [...new Set(members)].filter((id) => id !== serverUserId && getPeerPin(store, identityScope, id)?.personPublicKey === presented);
+      const matches = presented === own ? [serverUserId, ...peers] : peers;
+      // A key pinned to two people names neither of them.
+      return matches.length === 1 ? matches[0] : null;
     },
     trustFor(conversationId) {
       return async (certificate) => {

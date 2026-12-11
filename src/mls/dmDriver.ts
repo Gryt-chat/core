@@ -299,6 +299,25 @@ export function createMlsDmDriver(options: MlsDmDriverOptions): MlsDmDriver {
     return loadingDevice;
   }
 
+  /** Drops this device's copy of a group, remembering the epoch it reached so a replayed Welcome or GroupInfo can't bring it back. */
+  async function dropGroup(conversationId: string, state: MlsGroupState): Promise<void> {
+    const rec = await store.loadGroup(conversationId);
+    if (rec) {
+      const loaded = await ownDevice();
+      // Read and written with no await between, so two groups dropped at once both stay.
+      const d = device ?? loaded;
+      device = { ...d, epochFloors: { ...d.epochFloors, [rec.groupId]: Math.max(epochOf(state), d.epochFloors?.[rec.groupId] ?? -1) } };
+      await store.saveDevice(device);
+    }
+    await store.deleteGroup(conversationId);
+  }
+
+  /** At or below the epoch a dropped copy of this group reached: a replay, never a way back in. */
+  async function belowFloor(groupId: string, epoch: number): Promise<boolean> {
+    const floor = (await ownDevice()).epochFloors?.[groupId];
+    return floor !== undefined && epoch <= floor;
+  }
+
   /* Linking swaps the seed, so a device made before it is certified by a person nobody pins.
      A leaf can't be re-certified: the old device leaves the server and its groups for a new one. */
   async function replaceIfOtherPerson(d: MlsDeviceRecord): Promise<MlsDeviceRecord> {
@@ -435,7 +454,7 @@ export function createMlsDmDriver(options: MlsDmDriverOptions): MlsDmDriver {
         try {
           const r = await processMlsMessage(open.state, e.data, scope);
           if (r.kind === "handshake" && r.removed) {
-            await store.deleteGroup(open.rec.conversationId);
+            await dropGroup(open.rec.conversationId, open.state);
             left.add(open.rec.conversationId);
             events.onGroupLost?.({ conversationId: open.rec.conversationId, reason: "removed" });
             return false;
@@ -553,7 +572,8 @@ export function createMlsDmDriver(options: MlsDmDriverOptions): MlsDmDriver {
         // Saved locally but never registered, from a crash in between.
         const created = await transport.createGroup({ conversationId: open.rec.conversationId, groupId: open.rec.groupId });
         if (created.ok) continue;
-        await store.deleteGroup(open.rec.conversationId);
+        // A copy that has read the log was registered, so the server's word alone doesn't remove it.
+        if (open.rec.cursor === 0) await dropGroup(open.rec.conversationId, open.state);
         throw refused("Registering the group", created);
       }
       throw refused("Committing", r);
@@ -713,6 +733,11 @@ export function createMlsDmDriver(options: MlsDmDriverOptions): MlsDmDriver {
       } catch {
         return false;
       }
+      // A group this device holds anywhere isn't joined again, nor one it dropped at or past this epoch.
+      const groupId = groupIdOf(joined.state);
+      if ((await store.listGroups()).some((g) => g.groupId === groupId)) return false;
+      // The join's own commit is one epoch past the GroupInfo it came from.
+      if (await belowFloor(groupId, epochOf(joined.state) - 1)) return false;
       const r = await transport.commit({ conversationId, deviceId: d.deviceId, commit: joined.commit });
       if (!r.ok) return false;
       const open: Open = {
@@ -837,8 +862,8 @@ export function createMlsDmDriver(options: MlsDmDriverOptions): MlsDmDriver {
     }
     if (!kp) return { result: "not_ours" };
 
-    const existing = await store.loadGroup(conversationId);
-    if (existing && existing.groupId === w.groupId) return { result: "not_ours" };
+    // Already held, here or under another conversation.
+    if ((await store.listGroups()).some((g) => g.groupId === w.groupId)) return { result: "not_ours" };
 
     let state: MlsGroupState;
     try {
@@ -847,7 +872,7 @@ export function createMlsDmDriver(options: MlsDmDriverOptions): MlsDmDriver {
       return { result: "retry" };
     }
     const people = new Set(await peopleIn(conversationId, state));
-    if (groupIdOf(state) !== w.groupId || people.has(null) || people.size > 2 || !people.has(self)) {
+    if (groupIdOf(state) !== w.groupId || people.has(null) || people.size > 2 || !people.has(self) || (await belowFloor(w.groupId, epochOf(state)))) {
       return { result: "not_ours" };
     }
 
@@ -955,7 +980,7 @@ export function createMlsDmDriver(options: MlsDmDriverOptions): MlsDmDriver {
       const open = await load(conversationId);
       if (!open || !(await catchUp(open))) {
         // A copy that can't follow the log is dead weight: drop it, so the retry joins again.
-        if (open && !left.has(conversationId) && !flight.message) await store.deleteGroup(conversationId);
+        if (open && !left.has(conversationId) && !flight.message) await dropGroup(conversationId, open.state);
         throw new MlsDriverError("not_in_group", "This device isn't in that group.");
       }
       if (flight.seq !== null) return { seq: flight.seq };
@@ -1256,7 +1281,7 @@ export function createMlsDmDriver(options: MlsDmDriverOptions): MlsDmDriver {
       const stale = await run(conversationId, async () => {
         const open = await load(conversationId);
         if (!open || left.has(conversationId) || (await catchUp(open))) return false;
-        await store.deleteGroup(conversationId);
+        await dropGroup(conversationId, open.state);
         return true;
       });
       if (stale && (await joinByItself(conversationId))) return;

@@ -106,6 +106,7 @@ export {
   readImportBundle,
   encodeMlsDmContent,
   acceptImport,
+  archivedChange,
   historyBatches,
   importBatches,
   MAX_HISTORY_BATCH_BYTES,

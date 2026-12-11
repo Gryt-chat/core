@@ -105,7 +105,7 @@ function device(fake: FakeDeliveryService, who: string, name: string, opts: Devi
   });
   socket.driver = driver;
   const texts = () => messages.map((m) => `${m.senderServerUserId}: ${new TextDecoder().decode(m.plaintext)}`);
-  return { driver, store, messages, lost, undecryptable, removed, waiting, seen, socket, texts, pinPerson: pins.pinPerson, pins: pins.store };
+  return { driver, store, messages, lost, undecryptable, removed, waiting, seen, socket, transport, texts, pinPerson: pins.pinPerson, pins: pins.store };
 }
 
 /* A package for `d` made as if the clock said `at`, put first in line for its device. */
@@ -333,6 +333,7 @@ describe("MLS DM driver", () => {
     await laptop.driver.send(dm, "mia", text("all three"));
     await fake.settle();
 
+    const groupId = phone.store.groups.get(dm)!.groupId;
     await laptop.driver.removeOwnDevice(phone.store.device!.deviceId);
     await fake.settle();
     await mia.driver.send(dm, "kari", text("two left"));
@@ -340,6 +341,7 @@ describe("MLS DM driver", () => {
 
     assert.deepEqual(phone.lost, [{ conversationId: dm, reason: "removed" }]);
     assert.equal(phone.store.groups.size, 0);
+    assert.notEqual(phone.store.device!.epochFloors?.[groupId], undefined, "removal recorded no epoch floor");
     assert.deepEqual(phone.texts(), ["kari: all three"]);
     assert.deepEqual(laptop.texts(), ["mia: two left"]);
   });
@@ -1030,7 +1032,130 @@ describe("MLS DM driver, joining by itself (GRYT-1859)", () => {
     await laptop.driver.send(dm, "mia", text("tilbake"));
     await fake.settle();
     assert.ok(laptop.lost.some((l) => l.reason === "out_of_sync"));
+    assert.notEqual(laptop.store.device!.epochFloors?.[rec.groupId], undefined, "the dropped copy recorded no epoch floor");
     assert.ok(mia.texts().includes("kari: tilbake"));
+  });
+
+  it("won't rejoin a dropped group from a replayed Welcome or GroupInfo at or below the epoch it reached", async () => {
+    const fake = new FakeDeliveryService(SCOPE);
+    const dm = fake.dm("kari", "mia");
+    const laptop = device(fake, "kari", "laptop");
+    const mia = device(fake, "mia", "phone");
+    await laptop.driver.start();
+    await mia.driver.start();
+    // Only the last-resort package is left, so the Welcome stays openable after it's used.
+    for (const k of fake.keyPackages) if (k.serverUserId === "mia" && !k.lastResort) k.claimed = true;
+    mia.socket.online = false;
+    await laptop.driver.send(dm, "mia", text("hei"));
+    const [welcome] = fake.welcomes.filter((w) => w.serverUserId === "mia");
+    const oldInfo = fake.groups.get(dm)!.info;
+    mia.socket.online = true;
+    await mia.driver.start();
+    await fake.settle();
+    assert.deepEqual(mia.texts(), ["kari: hei"]);
+    const groupId = mia.store.groups.get(dm)!.groupId;
+
+    mia.socket.online = false;
+    const infos = [];
+    for (const name of ["phone", "tablet"]) {
+      const d = device(fake, "kari", name);
+      await d.driver.start();
+      await d.driver.send(dm, "mia", text(`fra ${name}`));
+      await fake.settle();
+      d.socket.online = false;
+      infos.push(fake.groups.get(dm)!.info);
+    }
+    laptop.socket.online = false;
+    mia.socket.online = true;
+    const rec = mia.store.groups.get(dm)!;
+    rec.cursor = fake.groups.get(dm)!.log.find((e) => e.seq > rec.cursor && e.kind === "commit")!.seq;
+    fake.groups.get(dm)!.info = undefined;
+    await mia.driver.requestAdd(dm);
+    assert.equal(mia.store.groups.has(dm), false, "the copy that couldn't follow was dropped");
+    const floor = mia.store.device!.epochFloors?.[groupId];
+    assert.equal(floor, oldInfo!.epoch, "the floor is the epoch the dropped copy reached");
+
+    await mia.driver.handleWelcome(welcome);
+    assert.equal(mia.store.groups.has(dm), false, "rejoined from a replayed Welcome");
+    // A server that rolled back: the old GroupInfo, and the epoch it was at.
+    const group = fake.groups.get(dm)!;
+    Object.assign(group, { info: oldInfo, epoch: oldInfo!.epoch });
+    await mia.driver.send(dm, "kari", text("igjen")).catch(() => undefined);
+    assert.equal(mia.store.groups.has(dm), false, "rejoined from a replayed GroupInfo");
+
+    // One epoch past the floor is a way back in.
+    const next = infos[0]!;
+    assert.equal(next.epoch, floor! + 1);
+    Object.assign(group, { info: next, epoch: next.epoch });
+    await mia.driver.send(dm, "kari", text("tilbake")).catch(() => undefined);
+    assert.equal(mia.store.groups.get(dm)?.groupId, groupId, "a GroupInfo one epoch past the floor didn't let it back in");
+  });
+
+  it("won't join from a Welcome for a group it already holds under another conversation", async () => {
+    const fake = new FakeDeliveryService(SCOPE);
+    const dm = fake.dm("kari", "mia");
+    const other = "dm:kari:mia:again";
+    fake.conversations.set(other, ["kari", "mia"]);
+    const kari = device(fake, "kari", "laptop");
+    const mia = device(fake, "mia", "phone");
+    await kari.driver.start();
+    await mia.driver.start();
+    // Only the last-resort package is left, so the Welcome stays openable after it's used.
+    for (const k of fake.keyPackages) if (k.serverUserId === "mia" && !k.lastResort) k.claimed = true;
+    mia.socket.online = false;
+    await kari.driver.send(dm, "mia", text("hei"));
+    const [welcome] = fake.welcomes.filter((w) => w.serverUserId === "mia");
+    mia.socket.online = true;
+    await mia.driver.start();
+    await fake.settle();
+    const held = mia.store.groups.get(dm)!;
+
+    await mia.driver.handleWelcome({ ...welcome, conversationId: other });
+    assert.equal(mia.store.groups.has(other), false);
+    assert.equal(mia.store.groups.get(dm), held);
+  });
+
+  it("keeps a group that has read the log when the server says it has no such group", async () => {
+    const fake = new FakeDeliveryService(SCOPE);
+    const dm = fake.dm("kari", "mia");
+    const laptop = device(fake, "kari", "laptop");
+    const mia = device(fake, "mia", "phone");
+    await laptop.driver.start();
+    await mia.driver.start();
+    await laptop.driver.send(dm, "mia", text("hei"));
+    await fake.settle();
+    const held = laptop.store.groups.get(dm)!;
+    assert.ok(held.cursor > 0);
+
+    const calls: string[] = [];
+    const refuse = (error: string) => async () => (calls.push(error), { ok: false, error, message: error }) as never;
+    mia.socket.online = false;
+    await device(fake, "kari", "phone").driver.start();
+    Object.assign(laptop.transport, { commit: refuse("no_group"), createGroup: refuse("group_exists") });
+    await laptop.driver.send(dm, "mia", text("med telefonen")).catch(() => undefined);
+    assert.deepEqual(calls, ["no_group", "group_exists"], "the commit to add the phone never went");
+    assert.equal(laptop.store.groups.get(dm)?.groupId, held.groupId);
+  });
+
+  it("won't join from a GroupInfo for a group it already holds under another conversation", async () => {
+    const fake = new FakeDeliveryService(SCOPE);
+    const dm = fake.dm("kari", "mia");
+    const other = "dm:kari:mia:again";
+    fake.conversations.set(other, ["kari", "mia"]);
+    const kari = device(fake, "kari", "laptop");
+    const mia = device(fake, "mia", "phone");
+    await kari.driver.start();
+    await mia.driver.start();
+    await kari.driver.send(dm, "mia", text("hei"));
+    await fake.settle();
+    kari.socket.online = false;
+    const held = mia.store.groups.get(dm)!;
+    // The server answers for the other conversation with this DM's group and GroupInfo.
+    fake.groups.set(other, fake.groups.get(dm)!);
+
+    await mia.driver.send(other, "kari", text("hallo")).catch(() => undefined);
+    assert.notEqual(mia.store.groups.get(other)?.groupId, held.groupId);
+    assert.equal(mia.store.groups.get(dm), held);
   });
 
   it("rejoins on request when its copy can't follow the log, without having to send", async () => {

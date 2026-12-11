@@ -82,6 +82,7 @@ const REQUIRED = [
   "historyBatches",
   "importBatches",
   "acceptImport",
+  "archivedChange",
   "MAX_HISTORY_BATCH_BYTES",
   "encodeMlsDmContent",
   "MLS_DM_CONTENT_VERSION",
