@@ -572,7 +572,8 @@ export function createMlsDmDriver(options: MlsDmDriverOptions): MlsDmDriver {
         // Saved locally but never registered, from a crash in between.
         const created = await transport.createGroup({ conversationId: open.rec.conversationId, groupId: open.rec.groupId });
         if (created.ok) continue;
-        await store.deleteGroup(open.rec.conversationId);
+        // A copy that has read the log was registered, so the server's word alone doesn't remove it.
+        if (open.rec.cursor === 0) await dropGroup(open.rec.conversationId, open.state);
         throw refused("Registering the group", created);
       }
       throw refused("Committing", r);
@@ -861,8 +862,8 @@ export function createMlsDmDriver(options: MlsDmDriverOptions): MlsDmDriver {
     }
     if (!kp) return { result: "not_ours" };
 
-    const existing = await store.loadGroup(conversationId);
-    if (existing && existing.groupId === w.groupId) return { result: "not_ours" };
+    // Already held, here or under another conversation.
+    if ((await store.listGroups()).some((g) => g.groupId === w.groupId)) return { result: "not_ours" };
 
     let state: MlsGroupState;
     try {
