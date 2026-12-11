@@ -260,6 +260,34 @@ describe("MLS DM driver", () => {
     assert.deepEqual(phone.texts(), [...Array.from({ length: 130 }, (_, i) => `kari: ${i + 121}`), "mia: back"]);
   });
 
+  it("files a message under the device that signed it, and refuses one the log labels otherwise (GRYT-2682)", async () => {
+    const fake = new FakeDeliveryService(SCOPE);
+    const dm = fake.dm("kari", "mia");
+    const kari = device(fake, "kari", "laptop");
+    const mia = device(fake, "mia", "phone");
+    await kari.driver.start();
+    await mia.driver.start();
+    await kari.driver.send(dm, "mia", text("before"));
+    await fake.settle();
+
+    mia.socket.online = false;
+    for (const t of ["as mia's own", "as another device", "as itself"]) await kari.driver.send(dm, "mia", text(t));
+    const [own, other] = fake.groups.get(dm)!.log.slice(-3);
+    Object.assign(own, { senderServerUserId: "mia", senderDeviceId: mia.store.device!.deviceId });
+    other.senderDeviceId = "some-other-device";
+
+    mia.socket.online = true;
+    await mia.driver.start();
+    await fake.settle();
+    assert.deepEqual(mia.texts(), ["kari: before", "kari: as itself"]);
+    assert.deepEqual(mia.undecryptable.map((u) => u.seq), [own.seq, other.seq]);
+    assert.ok(mia.messages.every((m) => m.senderDeviceId === kari.store.device!.deviceId));
+
+    await kari.driver.send(dm, "mia", text("after"));
+    await fake.settle();
+    assert.deepEqual(mia.texts().at(-1), "kari: after", "a refused message broke the next one from that device");
+  });
+
   it("removes a device its owner removed, and that device learns it is out", async () => {
     const fake = new FakeDeliveryService(SCOPE);
     const dm = fake.dm("kari", "mia");
