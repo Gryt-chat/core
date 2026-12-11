@@ -73,6 +73,22 @@ describe("person key pins and proof of possession (GRYT-2689)", () => {
     assert.equal(await pins.trustFor?.("dm")(certificate), false);
   });
 
+  it("trusts your own key even when your own row has a stray pin, as personOf does", async () => {
+    let pins: Record<string, PeerPin> = {};
+    const store: PeerPinStore = { read: () => pins, write: (next) => (pins = next) };
+    await evaluateMemberKeys({ store, scope: SCOPE, ownKey: null, members: [{ serverUserId: "bob", ...(await bobsBindings(true)) }], myServerUserId: null });
+    const asBob = mlsPinsFromPeerPins({
+      store,
+      scope: SCOPE,
+      serverUserId: "bob",
+      ownPersonKey: BOB.publicKey,
+      membersOf: () => ["bob", "alice"],
+      seen: { has: () => false, add: () => {} },
+    });
+    assert.equal(await asBob.personOf("dm", BOB.publicKey), "bob");
+    assert.equal(await asBob.trustFor?.("dm")(certificate), true);
+  });
+
   it("with requireProof, treats a member on a legacy binding as not on MLS", async () => {
     const legacy = [{ serverUserId: "bob", ...(await bobsBindings(false)) }];
     assert.equal(await (await setup(legacy, ["bob"])).personOf("dm", BOB.publicKey), "bob");
