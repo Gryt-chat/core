@@ -280,6 +280,19 @@ export function acceptImport(
     .map((e) => (e.attachments ? { ...e, senderId } : { id: e.id, senderId, sentAt: e.sentAt, text: e.text }));
 }
 
+/**
+ * What a live message, edit or delete does to this device's record of its id. A copy someone else
+ * shared is their claim: nobody edits or deletes it, and a real message with that id replaces it.
+ */
+export function archivedChange(
+  existing: { senderId: string; sharedBy?: string } | null | undefined,
+  change: { type: "message" | "edit" | "delete"; senderId: string; self: string },
+): "keep" | "fresh" | "refuse" {
+  const theirClaim = existing?.sharedBy !== undefined && existing.sharedBy !== change.self;
+  if (!existing || theirClaim) return change.type === "message" ? "fresh" : "refuse";
+  return existing.senderId === change.senderId ? "keep" : "refuse";
+}
+
 function readHistoryEntry(v: unknown): MlsHistoryEntry | null {
   if (!isObject(v) || !isId(v.id) || !isId(v.senderId) || !isText(v.text) || !isCount(v.sentAt)) return null;
   const out: MlsHistoryEntry = { id: v.id, senderId: v.senderId, sentAt: v.sentAt, text: v.text };

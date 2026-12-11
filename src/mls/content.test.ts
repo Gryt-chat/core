@@ -5,6 +5,7 @@ import { sealAttachment } from "@gryt/crypto";
 
 import {
   acceptImport,
+  archivedChange,
   decodeMlsDmContent,
   dmNotificationLine,
   encodeMlsDmContent,
@@ -280,5 +281,38 @@ describe("a DM's notification line (GRYT-2275)", () => {
     assert.equal(dmNotificationLine({ type: "message", id: "1", text: "  " }), null);
     assert.equal(dmNotificationLine({ type: "reaction", id: "1", emoji: "👍", action: "add" }), null);
     assert.equal(dmNotificationLine({ type: "edit", id: "1", text: "x" }), null);
+  });
+});
+
+describe("archivedChange", () => {
+  const self = "me";
+  it("lets the sender change their own message, and nobody else", () => {
+    const mine = { senderId: "kari" };
+    assert.equal(archivedChange(mine, { type: "edit", senderId: "kari", self }), "keep");
+    assert.equal(archivedChange(mine, { type: "message", senderId: "kari", self }), "keep");
+    assert.equal(archivedChange(mine, { type: "delete", senderId: "mia", self }), "refuse");
+    assert.equal(archivedChange(mine, { type: "message", senderId: "mia", self }), "refuse");
+  });
+
+  it("starts a new message, and drops an edit or delete for one it never had", () => {
+    assert.equal(archivedChange(undefined, { type: "message", senderId: "kari", self }), "fresh");
+    assert.equal(archivedChange(null, { type: "edit", senderId: "kari", self }), "refuse");
+  });
+
+  it("never edits or deletes a copy someone else shared, even under their own name", () => {
+    const claim = { senderId: "kari", sharedBy: "kari" };
+    assert.equal(archivedChange(claim, { type: "edit", senderId: "kari", self }), "refuse");
+    assert.equal(archivedChange(claim, { type: "delete", senderId: "kari", self }), "refuse");
+  });
+
+  it("replaces a shared copy squatting an id with the real message", () => {
+    const squat = { senderId: "kari", sharedBy: "kari" };
+    assert.equal(archivedChange(squat, { type: "message", senderId: "mia", self }), "fresh");
+  });
+
+  it("treats a copy from this person's own devices like any other record", () => {
+    const own = { senderId: "kari", sharedBy: self };
+    assert.equal(archivedChange(own, { type: "edit", senderId: "kari", self }), "keep");
+    assert.equal(archivedChange(own, { type: "edit", senderId: "mia", self }), "refuse");
   });
 });
