@@ -75,7 +75,7 @@ function account(env: Env, sub = "user-1") {
 }
 
 /** N showing a QR, A claiming it by QR or code, both at the emoji. */
-async function toEmoji(env: Env, by: "qr" | "code" = "qr") {
+async function toEmoji(env: Env, by: "qr" | "code" = "qr", match = true) {
   const n = env.newDevice();
   const a = env.approver();
   n.start();
@@ -83,6 +83,8 @@ async function toEmoji(env: Env, by: "qr" | "code" = "qr") {
   const s = n.state as Extract<NewDevicePairing["state"], { phase: "showing" }>;
   a.claim(by === "qr" ? { qr: s.qr } : { code: s.code.toLowerCase() });
   await env.until(() => a.state.phase !== "claiming" && a.state.phase !== "waiting");
+  await env.until(() => n.state.phase === "comparing" || a.state.phase === "ended");
+  if (match && n.state.phase === "comparing") n.match();
   return { n, a, qr: s.qr };
 }
 
@@ -109,6 +111,22 @@ describe("pairing a guest", () => {
     await env.until(() => phase(a) === "done" && phase(n) === "done");
     assert.deepEqual(env.adds, [{ host: "chat.example", deviceId: "dev-n" }]);
     assert.equal(env.relay.sessions.size, 0);
+  });
+});
+
+describe("matching on the new device (GRYT-2734)", () => {
+  it("keeps nothing from A's envelope until N says they match too", async () => {
+    const env = setup();
+    const { n, a } = await toEmoji(env, "qr", false);
+    a.approve(envelope());
+    await env.until(() => env.relay.log.some((l) => l.side === "a" && l.msg.type === "sealed"));
+    await env.until(() => false, 5).catch(() => undefined);
+    assert.equal(env.committed.length, 0);
+    assert.equal(phase(n), "comparing");
+    n.match();
+    assert.equal((n.state as { matched?: boolean }).matched, true);
+    await env.until(() => phase(n) === "joining");
+    assert.equal(env.committed.length, 1);
   });
 });
 

@@ -165,7 +165,8 @@ function setup(records: HistoryRecord[], mls: Mls = { snap: 0, add: { seq: 1, ep
     n.start();
     await until(() => n.state.phase === "showing");
     a.claim({ qr: (n.state as { qr: string }).qr });
-    await until(() => a.state.phase === "confirming");
+    await until(() => a.state.phase === "confirming" && n.state.phase === "comparing");
+    n.match();
     a.approve(envelope);
     beforeApprove?.(a);
     await until(() => n.state.phase === "joining");
