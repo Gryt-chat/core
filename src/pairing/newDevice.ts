@@ -38,7 +38,8 @@ export type NewDeviceState =
   | { phase: "opening" }
   /** `renewed` says why this is a fresh QR: the last one ran out, or A never approved. */
   | { phase: "showing"; qr: string; code: string; expiresAt: number; renewed?: "expired" | "timed_out" }
-  | { phase: "comparing"; emoji: readonly PairingEmoji[]; deadline: number }
+  /** `matched` once this device's user said the pictures match; nothing is kept before that. */
+  | { phase: "comparing"; emoji: readonly PairingEmoji[]; deadline: number; matched: boolean }
   | { phase: "signing_in"; username: string; from: string }
   /** Everything is written. The app joins `servers`, publishes KeyPackages, then calls `ready`. */
   | { phase: "joining"; servers: PairingServer[]; from: string }
@@ -90,6 +91,8 @@ export interface NewDevicePairing {
   cancel(): Promise<void>;
   /** "They don't match": the same as cancel, with a reason that says the link may be tampered with. */
   mismatch(): Promise<void>;
+  /** "They match", in `comparing`. */
+  match(): void;
 }
 
 export const PAIRING_APPROVAL_MS = 60_000;
@@ -109,6 +112,8 @@ export function createNewDevicePairing(options: NewDeviceOptions): NewDevicePair
   let receiver: ReturnType<typeof createHistoryReceiver> | null = null;
   let history: HistoryProgress | null = null;
   let historyLeftBehind = false;
+  let matched = () => {};
+  let untilMatched: Promise<void> = Promise.resolve();
   const historyListeners = new Set<(progress: HistoryProgress) => void>();
   const setHistory = (progress: HistoryProgress) => {
     history = progress;
@@ -163,7 +168,8 @@ export function createNewDevicePairing(options: NewDeviceOptions): NewDevicePair
     await relay.post(created.id, created.token, { type: "reveal", pkN: base64Url(key.publicKey) });
     const deadline = clock.now() + approvalMs;
     await relay.post(created.id, created.token, { type: "sealed", body: sealJson(session, { t: "hello", ...device, deadline }) });
-    set({ phase: "comparing", emoji: session.emoji, deadline });
+    untilMatched = new Promise<void>((resolve) => (matched = resolve));
+    set({ phase: "comparing", emoji: session.emoji, deadline, matched: false });
 
     const sealed = await box.next(abort.signal, deadline);
     if (!sealed || clock.now() > deadline) {
@@ -241,6 +247,11 @@ export function createNewDevicePairing(options: NewDeviceOptions): NewDevicePair
       let outcome = await attempt();
       while (typeof outcome === "string") outcome = await attempt(outcome);
       const envelope = outcome;
+      await new Promise<void>((resolve, reject) => {
+        if (abort.signal.aborted) return reject(new PairingEnded("cancelled"));
+        abort.signal.addEventListener("abort", () => reject(new PairingEnded("cancelled")), { once: true });
+        void untilMatched.then(resolve);
+      });
       const tokens = envelope.account ? await signIn(envelope.account, envelope.from) : null;
       await storage.commit(envelope, tokens);
       const held = envelope.history;
@@ -331,6 +342,11 @@ export function createNewDevicePairing(options: NewDeviceOptions): NewDevicePair
     },
     cancel: () => end("cancelled"),
     mismatch: () => end("mismatch"),
+    match() {
+      if (state.phase !== "comparing") throw new Error("Not comparing.");
+      matched();
+      set({ ...state, matched: true });
+    },
   };
 }
 
