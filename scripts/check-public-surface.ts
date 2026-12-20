@@ -56,6 +56,12 @@ const REQUIRED = [
   "parseServerInput",
   // conversations
   "conversationTitle",
+  "DM_THEME_MIN_CONTRAST",
+  "DM_THEME_PRESETS",
+  "contrastRatio",
+  "dmThemePreset",
+  "dmThemeText",
+  "parseDmTheme",
   // members
   "OFFLINE_GROUP_KEY",
   "UNGROUPED_GROUP_KEY",
@@ -133,6 +139,10 @@ const REQUIRED_TYPES = [
   "ScopeChoice",
   "ServerInput",
   "DirectConversation",
+  "DmTheme",
+  "DmThemeBackground",
+  "DmThemeFill",
+  "DmThemePreset",
   "GroupableMember",
   "GroupableRole",
   "MemberGroup",

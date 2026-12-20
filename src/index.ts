@@ -41,6 +41,19 @@ export {
 } from "./conversations/title.js";
 
 export {
+  DM_THEME_MIN_CONTRAST,
+  DM_THEME_PRESETS,
+  contrastRatio,
+  dmThemePreset,
+  dmThemeText,
+  parseDmTheme,
+  type DmTheme,
+  type DmThemeBackground,
+  type DmThemeFill,
+  type DmThemePreset,
+} from "./conversations/theme.js";
+
+export {
   inviteLink,
   isPublicHost,
   normalizeCode,
