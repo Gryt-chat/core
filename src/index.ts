@@ -41,6 +41,38 @@ export {
 } from "./conversations/title.js";
 
 export {
+  DM_THEME_KEYS,
+  DM_THEME_MAX_BYTES,
+  DM_THEME_MIN_CONTRAST,
+  DM_THEME_PATTERN_FADES,
+  DM_THEME_PATTERN_KEYS,
+  DM_THEME_PATTERN_RANGES,
+  DM_THEME_TOKENS,
+  contrastRatio,
+  dmThemeBackdrop,
+  dmThemeLook,
+  dmThemeOfPreset,
+  dmThemePatternAlpha,
+  dmThemePatternInk,
+  dmThemePreset,
+  dmThemeText,
+  dmThemeTokens,
+  parseDmTheme,
+  type DmTheme,
+  type DmThemeBackdrop,
+  type DmThemeBackground,
+  type DmThemeFill,
+  type DmThemeLook,
+  type DmThemeMode,
+  type DmThemePattern,
+  type DmThemePatternFade,
+  type DmThemePreset,
+  type DmThemeToken,
+} from "./conversations/theme.js";
+export { DM_THEME_PATTERN_IDS } from "./conversations/themePatterns.js";
+export { DM_THEME_PRESETS } from "./conversations/themePresets.js";
+
+export {
   inviteLink,
   isPublicHost,
   normalizeCode,
