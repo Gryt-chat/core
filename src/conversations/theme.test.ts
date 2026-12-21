@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { DM_THEME_MIN_CONTRAST, DM_THEME_PATTERN_IDS, DM_THEME_PRESETS, DM_THEME_TOKENS, contrastRatio, dmThemeBackdrop, dmThemeLook, dmThemeOfPreset, dmThemePatternAlpha, dmThemePreset, dmThemeText, dmThemeTokens, parseDmTheme } from "./theme.ts";
+import { DM_THEME_MIN_CONTRAST, DM_THEME_TOKENS, contrastRatio, dmThemeBackdrop, dmThemeLook, dmThemeOfPreset, dmThemePatternAlpha, dmThemePreset, dmThemeText, dmThemeTokens, parseDmTheme } from "./theme.ts";
+import { DM_THEME_PATTERN_IDS } from "./themePatterns.ts";
+import { DM_THEME_PRESETS } from "./themePresets.ts";
 
 const MUTED = { dark: "#888888", light: "#5b5d65" } as const;
 

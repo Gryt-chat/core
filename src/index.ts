@@ -45,10 +45,8 @@ export {
   DM_THEME_MAX_BYTES,
   DM_THEME_MIN_CONTRAST,
   DM_THEME_PATTERN_FADES,
-  DM_THEME_PATTERN_IDS,
   DM_THEME_PATTERN_KEYS,
   DM_THEME_PATTERN_RANGES,
-  DM_THEME_PRESETS,
   DM_THEME_TOKENS,
   contrastRatio,
   dmThemeBackdrop,
@@ -70,6 +68,8 @@ export {
   type DmThemePreset,
   type DmThemeToken,
 } from "./conversations/theme.js";
+export { DM_THEME_PATTERN_IDS } from "./conversations/themePatterns.js";
+export { DM_THEME_PRESETS } from "./conversations/themePresets.js";
 
 export {
   inviteLink,

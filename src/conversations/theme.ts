@@ -4,8 +4,6 @@
 import { DM_THEME_PATTERN_IDS } from "./themePatterns.ts";
 import { DM_THEME_PRESETS } from "./themePresets.ts";
 
-export { DM_THEME_PATTERN_IDS, DM_THEME_PRESETS };
-
 export type DmThemeFill =
   | { kind: "solid"; color: string }
   | { kind: "gradient"; from: string; to: string };

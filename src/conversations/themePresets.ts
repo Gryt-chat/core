@@ -1,4 +1,4 @@
-import type { DmThemePreset } from "./theme.ts";
+import type { DmThemePreset } from "./theme.js";
 
 /* Colours, patterns, then one per @gryt/theme app preset. Dark tints are darkened until app muted
    text reads 4.5:1 on them, which theme.test.ts checks. */
