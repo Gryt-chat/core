@@ -1,6 +1,11 @@
 /* A conversation's look, shared by everyone in it. No theme at all is "Default".
    gryt-core's dm_theme.rs holds the same presets and rules; its fixtures come from this file. */
 
+import { DM_THEME_PATTERN_IDS } from "./themePatterns.ts";
+import { DM_THEME_PRESETS } from "./themePresets.ts";
+
+export { DM_THEME_PATTERN_IDS, DM_THEME_PRESETS };
+
 export type DmThemeFill =
   | { kind: "solid"; color: string }
   | { kind: "gradient"; from: string; to: string };
@@ -17,21 +22,55 @@ export interface DmThemeLook {
   background: DmThemeBackground;
 }
 
+export const DM_THEME_PATTERN_FADES = ["none", "top", "bottom", "left", "right", "radial"] as const;
+export type DmThemePatternFade = (typeof DM_THEME_PATTERN_FADES)[number];
+
+/** A card pattern drawn behind the messages, with the card's field names minus the `p`. The same in both modes. */
+export interface DmThemePattern {
+  id: string;
+  scale?: number;
+  rotate?: number;
+  opacity?: number;
+  fade?: DmThemePatternFade;
+  ink?: string;
+  stroke?: number;
+  seed?: number;
+  icon?: string;
+  emoji?: string;
+}
+
+/** The card's ranges (@gryt/ui TUNING). Opacity is percent; the card's 40 is the most a pattern gets. */
+export const DM_THEME_PATTERN_RANGES = {
+  scale: [50, 300],
+  rotate: [0, 359],
+  opacity: [3, 40],
+  stroke: [40, 300],
+  seed: [0, 65535],
+} as const;
+
 /** What the server stores, the same in both modes. A preset's colours are a fallback for a client without it. */
 export interface DmTheme extends DmThemeLook {
   /** A preset id, or "custom". */
   id: string;
+  pattern?: DmThemePattern;
 }
 
 export interface DmThemePreset {
   id: string;
   name: string;
+  group: "colours" | "patterns" | "app";
+  /** The @gryt/theme collection an app preset comes from. */
+  collection?: string;
+  pattern?: DmThemePattern;
   light: DmThemeLook;
   dark: DmThemeLook;
 }
 
 /** The only keys a stored theme has. The server refuses others and the parser keeps no others. */
-export const DM_THEME_KEYS = ["id", "sent", "received", "background"] as const;
+export const DM_THEME_KEYS = ["id", "sent", "received", "background", "pattern"] as const;
+export const DM_THEME_PATTERN_KEYS = ["id", "scale", "rotate", "opacity", "fade", "ink", "stroke", "seed", "icon", "emoji"] as const;
+/** The whole stored theme, as JSON, at most. The servers refuse a bigger one. */
+export const DM_THEME_MAX_BYTES = 1024;
 
 /** The only app tokens (@gryt/theme colour keys) a theme may override. Text, status colours, fonts and sizes stay the app's. */
 export const DM_THEME_TOKENS = ["accent", "onAccent", "bg", "surface", "surfaceRaised"] as const;
@@ -39,24 +78,12 @@ export type DmThemeToken = (typeof DM_THEME_TOKENS)[number];
 
 const solid = (color: string): DmThemeFill => ({ kind: "solid", color });
 const gradient = (from: string, to: string): DmThemeFill => ({ kind: "gradient", from, to });
-
-const look = (sent: DmThemeFill, received: string, background: DmThemeBackground): DmThemeLook => ({ sent, received, background });
 const none: DmThemeBackground = { kind: "none" };
-
-export const DM_THEME_PRESETS: readonly DmThemePreset[] = [
-  { id: "ocean", name: "Ocean", light: look(gradient("#1d4ed8", "#0369a1"), "#dbeafe", gradient("#eff6ff", "#e0f2fe")), dark: look(gradient("#1d4ed8", "#0369a1"), "#1e3a5f", gradient("#0b1e3d", "#0c3b52")) },
-  { id: "sunset", name: "Sunset", light: look(gradient("#c2410c", "#be185d"), "#ffedd5", gradient("#fff7ed", "#fdf2f8")), dark: look(gradient("#c2410c", "#be185d"), "#4a2418", gradient("#3b0d1f", "#4a1d0b")) },
-  { id: "forest", name: "Forest", light: look(gradient("#15803d", "#0f766e"), "#dcfce7", solid("#f0fdf4")), dark: look(gradient("#15803d", "#0f766e"), "#163a26", solid("#0b2117")) },
-  { id: "lavender", name: "Lavender", light: look(gradient("#6d28d9", "#7e22ce"), "#ede9fe", gradient("#f5f3ff", "#faf5ff")), dark: look(gradient("#6d28d9", "#7e22ce"), "#2e1f4d", gradient("#1e1033", "#2a1240")) },
-  { id: "mono", name: "Mono", light: look(solid("#262626"), "#e5e5e5", none), dark: look(solid("#525252"), "#262626", none) },
-  { id: "midnight", name: "Midnight", light: look(solid("#4338ca"), "#e0e7ff", solid("#eef2ff")), dark: look(solid("#4338ca"), "#1e293b", solid("#020617")) },
-  { id: "candy", name: "Candy", light: look(gradient("#be185d", "#9333ea"), "#fce7f3", gradient("#fdf2f8", "#faf5ff")), dark: look(gradient("#be185d", "#9333ea"), "#4a1a38", gradient("#3d0a2a", "#2a0b3d")) },
-];
-
 export const DM_THEME_MIN_CONTRAST = 4.5;
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
 const ID = /^[a-z0-9-]{1,32}$/;
+const ICON = /^[a-z0-9-]{1,48}$/;
 
 function luminance(hex: string): number {
   const channel = (i: number) => {
@@ -108,6 +135,41 @@ function fill(value: unknown): DmThemeFill | null {
   return null;
 }
 
+function int(value: unknown, [min, max]: readonly [number, number]): number | undefined {
+  return typeof value === "number" && Number.isInteger(value) && value >= min && value <= max ? value : undefined;
+}
+
+/* The card's emoji rule (1 to 96 printable code points), and at least one past ASCII, so a
+   server's custom emoji id, which means nothing in a DM, is dropped. */
+function emoji(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const codes = [...value].map((c) => c.codePointAt(0) ?? 0);
+  const printable = codes.every((n) => n > 0x1f && (n < 0x7f || n > 0x9f));
+  return codes.length >= 1 && codes.length <= 96 && printable && codes.some((n) => n > 0x7f) ? value : undefined;
+}
+
+/** A pattern id this version can't draw means no pattern. A field out of the card's range is dropped. */
+function pattern(value: unknown): DmThemePattern | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const v = value as Record<string, unknown>;
+  if (typeof v.id !== "string" || !DM_THEME_PATTERN_IDS.includes(v.id)) return undefined;
+  const r = DM_THEME_PATTERN_RANGES;
+  const out: DmThemePattern = { id: v.id };
+  const set = <K extends keyof DmThemePattern>(key: K, x: DmThemePattern[K] | undefined) => {
+    if (x !== undefined) out[key] = x;
+  };
+  set("scale", int(v.scale, r.scale));
+  set("rotate", int(v.rotate, r.rotate));
+  set("opacity", int(v.opacity, r.opacity));
+  set("fade", DM_THEME_PATTERN_FADES.find((f) => f === v.fade));
+  set("ink", colour(v.ink) ?? undefined);
+  set("stroke", int(v.stroke, r.stroke));
+  set("seed", int(v.seed, r.seed));
+  set("icon", typeof v.icon === "string" && ICON.test(v.icon) ? v.icon : undefined);
+  set("emoji", emoji(v.emoji));
+  return out;
+}
+
 /** A theme from someone else's client, or null when it can't be drawn readably. A background kind this version doesn't know draws as none. */
 export function parseDmTheme(value: unknown): DmTheme | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
@@ -116,7 +178,8 @@ export function parseDmTheme(value: unknown): DmTheme | null {
   const sent = fill(v.sent);
   const received = colour(v.received);
   if (!sent || !received || !readable(sent)) return null;
-  return { id: v.id, sent, received, background: fill(v.background) ?? { kind: "none" } };
+  const p = pattern(v.pattern);
+  return { id: v.id, sent, received, background: fill(v.background) ?? { kind: "none" }, ...(p && { pattern: p }) };
 }
 
 export function dmThemePreset(id: string): DmThemePreset | null {
@@ -125,7 +188,7 @@ export function dmThemePreset(id: string): DmThemePreset | null {
 
 /** What to store for a preset: its id, with the dark look as the fallback. */
 export function dmThemeOfPreset(preset: DmThemePreset): DmTheme {
-  return { id: preset.id, ...preset.dark };
+  return { id: preset.id, ...preset.dark, ...(preset.pattern && { pattern: preset.pattern }) };
 }
 
 const INK: Record<DmThemeMode, string> = { light: "#000000", dark: "#ffffff" };
@@ -169,5 +232,36 @@ export function dmThemeTokens(theme: DmTheme, mode: DmThemeMode): Partial<Record
   const tokens: Partial<Record<DmThemeToken, string>> = { accent, onAccent: dmThemeText(solid(accent)) };
   if (background.kind === "none") return tokens;
   const [bg, surface = bg] = stops(background);
-  return { ...tokens, bg, surface, surfaceRaised: surface };
+  return { ...tokens, bg, surface, surfaceRaised: raised(surface, mode) };
+}
+
+/** `b` over `a` at `t`, in gamma-encoded sRGB like a browser composites, rounded to #rrggbb. */
+function mix(a: string, b: string, t: number): string {
+  const ch = (hex: string, i: number) => parseInt(hex.slice(i, i + 2), 16) / 255;
+  const out = [1, 3, 5].map((i) => Math.round((ch(a, i) + (ch(b, i) - ch(a, i)) * t) * 255));
+  return `#${out.map((c) => c.toString(16).padStart(2, "0")).join("")}`;
+}
+
+function raised(surface: string, mode: DmThemeMode): string {
+  return mode === "dark" ? mix(surface, "#ffffff", 0.06) : mix(surface, "#000000", 0.04);
+}
+
+export interface DmThemeBackdrop {
+  color: string;
+  alpha: number;
+}
+
+/** The pill behind bare text on the chat background (names, times, dividers, system lines) while a pattern is on. */
+export function dmThemeBackdrop(surface: string, mode: DmThemeMode): DmThemeBackdrop {
+  return { color: mix(surface, mode === "dark" ? "#000000" : "#ffffff", 0.4), alpha: 0.85 };
+}
+
+/* The strongest a pattern may be, up to `wanted` and the card's 40%: where a full stroke sits
+   under the pill, `muted` text still reads 4.5:1. Alphas are 0 to 1. */
+export function dmThemePatternAlpha(surface: string, ink: string, muted: string, mode: DmThemeMode, wanted: number): number {
+  const pill = dmThemeBackdrop(surface, mode);
+  const fits = (a: number) => contrastRatio(mix(mix(surface, ink, a), pill.color, pill.alpha), muted) >= DM_THEME_MIN_CONTRAST;
+  let a = Math.max(0, Math.min(wanted, DM_THEME_PATTERN_RANGES.opacity[1] / 100));
+  while (a > 0 && !fits(a)) a = Math.max(0, a - 0.005);
+  return a;
 }

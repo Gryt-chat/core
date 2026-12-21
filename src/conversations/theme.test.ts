@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { DM_THEME_MIN_CONTRAST, DM_THEME_PRESETS, DM_THEME_TOKENS, contrastRatio, dmThemeLook, dmThemeOfPreset, dmThemePreset, dmThemeText, dmThemeTokens, parseDmTheme } from "./theme.ts";
+import { DM_THEME_MIN_CONTRAST, DM_THEME_PATTERN_IDS, DM_THEME_PRESETS, DM_THEME_TOKENS, contrastRatio, dmThemeBackdrop, dmThemeLook, dmThemeOfPreset, dmThemePatternAlpha, dmThemePreset, dmThemeText, dmThemeTokens, parseDmTheme } from "./theme.ts";
+
+const MUTED = { dark: "#888888", light: "#5b5d65" } as const;
 
 test("every preset is readable in both modes and survives a round trip", () => {
   const ids = new Set<string>();
@@ -40,7 +42,8 @@ test("tokens stay inside the allowlist and the accent's text reads", () => {
     assert.ok(Object.keys(tokens).every((k) => (DM_THEME_TOKENS as readonly string[]).includes(k)));
     assert.ok(contrastRatio(tokens.accent!, tokens.onAccent!) >= DM_THEME_MIN_CONTRAST);
   }
-  assert.deepEqual(dmThemeTokens(ocean, "light"), { accent: "#1d4ed8", onAccent: "#ffffff", bg: "#eff6ff", surface: "#e0f2fe", surfaceRaised: "#e0f2fe" });
+  assert.deepEqual(dmThemeTokens(ocean, "light"), { accent: "#1d4ed8", onAccent: "#ffffff", bg: "#eff6ff", surface: "#e0f2fe", surfaceRaised: "#d7e8f4" });
+  assert.equal(dmThemeTokens(ocean, "dark").surfaceRaised, "#13242c");
   assert.deepEqual(Object.keys(dmThemeTokens(dmThemeOfPreset(dmThemePreset("mono")!), "dark")), ["accent", "onAccent"]);
 });
 
@@ -64,4 +67,49 @@ test("a theme nobody could read is refused", () => {
 test("a background this version doesn't know draws as none", () => {
   const theme = { id: "custom", sent: { kind: "solid", color: "#1d4ed8" }, received: "#dbeafe", background: { kind: "picture", file: "f1" } };
   assert.deepEqual(parseDmTheme(theme)?.background, { kind: "none" });
+});
+
+test("app muted text reads on every preset's tints, raised surface included", () => {
+  assert.equal(DM_THEME_PRESETS.length, 58);
+  for (const preset of DM_THEME_PRESETS) {
+    for (const mode of ["light", "dark"] as const) {
+      const { bg, surface, surfaceRaised } = dmThemeTokens(dmThemeOfPreset(preset), mode);
+      for (const c of [bg, surface, surfaceRaised]) if (c) assert.ok(contrastRatio(c, MUTED[mode]) >= DM_THEME_MIN_CONTRAST, `${preset.id} ${mode} ${c}`);
+      if (surface) assert.notEqual(surfaceRaised, surface, preset.id);
+    }
+  }
+});
+
+test("pattern presets get their full strength behind the pill, in both modes", () => {
+  const patterned = DM_THEME_PRESETS.filter((p) => p.pattern);
+  assert.equal(patterned.length, 5);
+  for (const preset of patterned) {
+    assert.ok(DM_THEME_PATTERN_IDS.includes(preset.pattern!.id), preset.id);
+    assert.deepEqual(parseDmTheme(dmThemeOfPreset(preset))?.pattern, preset.pattern);
+    for (const mode of ["light", "dark"] as const) {
+      const surface = dmThemeTokens(dmThemeOfPreset(preset), mode).surface!;
+      const wanted = preset.pattern!.opacity! / 100;
+      assert.equal(dmThemePatternAlpha(surface, mode === "dark" ? "#ffffff" : "#000000", MUTED[mode], mode, wanted), wanted, `${preset.id} ${mode}`);
+    }
+  }
+});
+
+test("the pill and the pattern cap follow the strength rule", () => {
+  assert.deepEqual(dmThemeBackdrop("#808080", "dark"), { color: "#4d4d4d", alpha: 0.85 });
+  assert.deepEqual(dmThemeBackdrop("#808080", "light"), { color: "#b3b3b3", alpha: 0.85 });
+  assert.equal(dmThemePatternAlpha("#111318", "#ffffff", "#888888", "dark", 0.9), 0.4);
+  assert.equal(dmThemePatternAlpha("#111318", "#ffffff", "#888888", "dark", -1), 0);
+  assert.equal(dmThemePatternAlpha("#888888", "#ffffff", "#888888", "dark", 0.4), 0);
+  const capped = dmThemePatternAlpha("#282828", "#ffffff", "#888888", "dark", 0.4);
+  assert.ok(capped > 0 && capped < 0.4, String(capped));
+});
+
+test("a pattern keeps the card's fields and ranges and drops the rest", () => {
+  const base = { id: "custom", sent: { kind: "solid", color: "#1d4ed8" }, received: "#dbeafe", background: { kind: "none" } };
+  const full = { id: "waves-1", scale: 300, rotate: 359, opacity: 40, fade: "radial", ink: "#ffffff", stroke: 40, seed: 65535, icon: "heart", emoji: "\u{1F989}" };
+  assert.deepEqual(parseDmTheme({ ...base, pattern: full })?.pattern, full);
+  assert.deepEqual(parseDmTheme({ ...base, pattern: { ...full, scale: 301, rotate: 1.5, opacity: 2, fade: "up", ink: "red", stroke: 39, seed: -1, icon: "Heart", emoji: "party", extra: 1 } })?.pattern, { id: "waves-1" });
+  assert.equal(parseDmTheme({ ...base, pattern: { id: "my-owl" } })?.pattern, undefined);
+  assert.equal(parseDmTheme({ ...base, pattern: "waves-1" })?.pattern, undefined);
+  assert.ok(parseDmTheme({ ...base, pattern: { id: "emoji", emoji: "1\u{FE0F}\u{20E3}" } })?.pattern?.emoji);
 });
