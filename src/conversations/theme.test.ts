@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { DM_THEME_MIN_CONTRAST, DM_THEME_TOKENS, contrastRatio, dmThemeBackdrop, dmThemeLook, dmThemeOfPreset, dmThemePatternAlpha, dmThemePreset, dmThemeText, dmThemeTokens, parseDmTheme } from "./theme.ts";
+import { DM_THEME_MIN_CONTRAST, DM_THEME_TOKENS, contrastRatio, dmThemeBackdrop, dmThemeLook, dmThemeOfPreset, dmThemePatternAlpha, dmThemePatternInk, dmThemePreset, dmThemeText, dmThemeTokens, parseDmTheme } from "./theme.ts";
 import { DM_THEME_PATTERN_IDS } from "./themePatterns.ts";
 import { DM_THEME_PRESETS } from "./themePresets.ts";
 
@@ -114,4 +114,13 @@ test("a pattern keeps the card's fields and ranges and drops the rest", () => {
   assert.equal(parseDmTheme({ ...base, pattern: { id: "my-owl" } })?.pattern, undefined);
   assert.equal(parseDmTheme({ ...base, pattern: "waves-1" })?.pattern, undefined);
   assert.ok(parseDmTheme({ ...base, pattern: { id: "emoji", emoji: "1\u{FE0F}\u{20E3}" } })?.pattern?.emoji);
+});
+
+test("a pattern's ink stands out from the mode's background", () => {
+  assert.equal(dmThemePatternInk(undefined, "dark"), "#ffffff");
+  assert.equal(dmThemePatternInk({ id: "waves-1" }, "light"), "#000000");
+  assert.equal(dmThemePatternInk({ id: "waves-1", ink: "#fde68a" }, "dark"), "#fde68a");
+  const light = dmThemePatternInk({ id: "waves-1", ink: "#fde68a" }, "light");
+  assert.ok(light !== "#fde68a" && contrastRatio(light, "#ffffff") >= DM_THEME_MIN_CONTRAST, light);
+  assert.equal(dmThemePatternInk({ id: "waves-1", ink: "#1d4ed8" }, "dark"), "#ffffff");
 });

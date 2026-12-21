@@ -53,6 +53,7 @@ export {
   dmThemeLook,
   dmThemeOfPreset,
   dmThemePatternAlpha,
+  dmThemePatternInk,
   dmThemePreset,
   dmThemeText,
   dmThemeTokens,

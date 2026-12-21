@@ -70,6 +70,7 @@ const REQUIRED = [
   "dmThemeLook",
   "dmThemeOfPreset",
   "dmThemePatternAlpha",
+  "dmThemePatternInk",
   "dmThemePreset",
   "dmThemeText",
   "dmThemeTokens",

@@ -208,6 +208,18 @@ function fit(color: string, mode: DmThemeMode): string | null {
   return contrastRatio(flipped, INK[mode]) >= DM_THEME_MIN_CONTRAST ? flipped : null;
 }
 
+const PAPER: Record<DmThemeMode, string> = { light: "#ffffff", dark: "#000000" };
+
+/* The pattern's colour in a mode: white in dark and black in light when it has none. A picked ink
+   has its lightness mirrored until it stands out from the mode's background, or falls back. */
+export function dmThemePatternInk(pattern: DmThemePattern | undefined, mode: DmThemeMode): string {
+  const ink = pattern?.ink;
+  if (!ink) return INK[mode];
+  if (contrastRatio(ink, PAPER[mode]) >= DM_THEME_MIN_CONTRAST) return ink;
+  const flipped = flipLightness(ink);
+  return contrastRatio(flipped, PAPER[mode]) >= DM_THEME_MIN_CONTRAST ? flipped : INK[mode];
+}
+
 function fitBackground(bg: DmThemeBackground, mode: DmThemeMode): DmThemeBackground {
   if (bg.kind === "none") return bg;
   const [from, to] = stops(bg).map((c) => fit(c, mode));
