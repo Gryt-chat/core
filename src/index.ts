@@ -41,16 +41,24 @@ export {
 } from "./conversations/title.js";
 
 export {
+  DM_THEME_KEYS,
   DM_THEME_MIN_CONTRAST,
   DM_THEME_PRESETS,
+  DM_THEME_TOKENS,
   contrastRatio,
+  dmThemeLook,
+  dmThemeOfPreset,
   dmThemePreset,
   dmThemeText,
+  dmThemeTokens,
   parseDmTheme,
   type DmTheme,
   type DmThemeBackground,
   type DmThemeFill,
+  type DmThemeLook,
+  type DmThemeMode,
   type DmThemePreset,
+  type DmThemeToken,
 } from "./conversations/theme.js";
 
 export {
