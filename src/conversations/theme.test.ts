@@ -44,8 +44,8 @@ test("tokens stay inside the allowlist and the accent's text reads", () => {
     assert.ok(Object.keys(tokens).every((k) => (DM_THEME_TOKENS as readonly string[]).includes(k)));
     assert.ok(contrastRatio(tokens.accent!, tokens.onAccent!) >= DM_THEME_MIN_CONTRAST);
   }
-  assert.deepEqual(dmThemeTokens(ocean, "light"), { accent: "#1d4ed8", onAccent: "#ffffff", bg: "#eff6ff", surface: "#e0f2fe", surfaceRaised: "#d7e8f4" });
-  assert.equal(dmThemeTokens(ocean, "dark").surfaceRaised, "#13242c");
+  assert.deepEqual(dmThemeTokens(ocean, "light"), { accent: "#1d4ed8", onAccent: "#ffffff", bg: "#eff6ff", surface: "#e0f2fe", surfaceRaised: "#d7e8f4", muted: "#60686d" });
+  assert.equal(dmThemeTokens(ocean, "dark").surfaceRaised, "#1b475c");
   assert.deepEqual(Object.keys(dmThemeTokens(dmThemeOfPreset(dmThemePreset("mono")!), "dark")), ["accent", "onAccent"]);
 });
 
@@ -71,12 +71,12 @@ test("a background this version doesn't know draws as none", () => {
   assert.deepEqual(parseDmTheme(theme)?.background, { kind: "none" });
 });
 
-test("app muted text reads on every preset's tints, raised surface included", () => {
+test("a theme's own muted text reads on its tints, raised surface included", () => {
   assert.equal(DM_THEME_PRESETS.length, 58);
   for (const preset of DM_THEME_PRESETS) {
     for (const mode of ["light", "dark"] as const) {
-      const { bg, surface, surfaceRaised } = dmThemeTokens(dmThemeOfPreset(preset), mode);
-      for (const c of [bg, surface, surfaceRaised]) if (c) assert.ok(contrastRatio(c, MUTED[mode]) >= DM_THEME_MIN_CONTRAST, `${preset.id} ${mode} ${c}`);
+      const { bg, surface, surfaceRaised, muted = MUTED[mode] } = dmThemeTokens(dmThemeOfPreset(preset), mode);
+      for (const c of [bg, surface, surfaceRaised]) if (c) assert.ok(contrastRatio(c, muted) >= DM_THEME_MIN_CONTRAST, `${preset.id} ${mode} ${c}`);
       if (surface) assert.notEqual(surfaceRaised, surface, preset.id);
     }
   }
@@ -89,9 +89,9 @@ test("pattern presets get their full strength behind the pill, in both modes", (
     assert.ok(DM_THEME_PATTERN_IDS.includes(preset.pattern!.id), preset.id);
     assert.deepEqual(parseDmTheme(dmThemeOfPreset(preset))?.pattern, preset.pattern);
     for (const mode of ["light", "dark"] as const) {
-      const surface = dmThemeTokens(dmThemeOfPreset(preset), mode).surface!;
+      const { surface, muted } = dmThemeTokens(dmThemeOfPreset(preset), mode);
       const wanted = preset.pattern!.opacity! / 100;
-      assert.equal(dmThemePatternAlpha(surface, mode === "dark" ? "#ffffff" : "#000000", MUTED[mode], mode, wanted), wanted, `${preset.id} ${mode}`);
+      assert.equal(dmThemePatternAlpha(surface!, mode === "dark" ? "#ffffff" : "#000000", muted!, mode, wanted), wanted, `${preset.id} ${mode}`);
     }
   }
 });

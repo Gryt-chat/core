@@ -70,8 +70,8 @@ export const DM_THEME_PATTERN_KEYS = ["id", "scale", "rotate", "opacity", "fade"
 /** The whole stored theme, as JSON, at most. The servers refuse a bigger one. */
 export const DM_THEME_MAX_BYTES = 1024;
 
-/** The only app tokens (@gryt/theme colour keys) a theme may override. Text, status colours, fonts and sizes stay the app's. */
-export const DM_THEME_TOKENS = ["accent", "onAccent", "bg", "surface", "surfaceRaised"] as const;
+/** The only app tokens (@gryt/theme colour keys) a theme may override. Main text, status colours, fonts and sizes stay the app's. */
+export const DM_THEME_TOKENS = ["accent", "onAccent", "bg", "surface", "surfaceRaised", "muted"] as const;
 export type DmThemeToken = (typeof DM_THEME_TOKENS)[number];
 
 const solid = (color: string): DmThemeFill => ({ kind: "solid", color });
@@ -242,7 +242,17 @@ export function dmThemeTokens(theme: DmTheme, mode: DmThemeMode): Partial<Record
   const tokens: Partial<Record<DmThemeToken, string>> = { accent, onAccent: dmThemeText(solid(accent)) };
   if (background.kind === "none") return tokens;
   const [bg, surface = bg] = stops(background);
-  return { ...tokens, bg, surface, surfaceRaised: raised(surface, mode) };
+  const surfaceRaised = raised(surface, mode);
+  return { ...tokens, bg, surface, surfaceRaised, muted: muted([bg, surface, surfaceRaised], mode) };
+}
+
+/* Grey text tinted by the theme: the surface moved towards the mode's ink just until it reads 4.5:1 on all three. */
+function muted(under: string[], mode: DmThemeMode): string {
+  for (let i = 0; i <= 100; i++) {
+    const c = mix(under[1], INK[mode], i / 100);
+    if (under.every((u) => contrastRatio(c, u) >= DM_THEME_MIN_CONTRAST)) return c;
+  }
+  return INK[mode];
 }
 
 /** `b` over `a` at `t`, in gamma-encoded sRGB like a browser composites, rounded to #rrggbb. */
