@@ -49,6 +49,9 @@ const REQUIRED = [
   "withCell",
   // servers
   "bindChallengeToServer",
+  "challengeHostMatches",
+  "evaluateServerProof",
+  "normalizeHostForComparison",
   "inviteLink",
   "isPublicHost",
   "normalizeCode",

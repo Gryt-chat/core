@@ -82,6 +82,13 @@ export {
 } from "./servers/address.js";
 
 export { bindChallengeToServer, type ChallengeBinding } from "./servers/joinBinding.js";
+export { challengeHostMatches, normalizeHostForComparison } from "./servers/challengeHost.js";
+export {
+  evaluateServerProof,
+  type ServerProofDecision,
+  type ServerProofFailure,
+  type ServerProofJwk,
+} from "./servers/serverProof.js";
 
 export { NAME_POOL, pickRandomName } from "./profile/randomName.js";
 
