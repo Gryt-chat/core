@@ -33,6 +33,8 @@ interface ParsedProof {
   signature: Uint8Array;
 }
 
+type P256Verify = (publicKey: Uint8Array, message: Uint8Array, signature: Uint8Array) => boolean | null;
+
 const utf8 = (s: string) => new TextEncoder().encode(s);
 
 function parseProof(proof: string): ParsedProof | ServerProofFailure {
@@ -74,7 +76,7 @@ function parseProof(proof: string): ParsedProof | ServerProofFailure {
   };
 }
 
-function verifies(signingInput: string, signature: Uint8Array, jwk: ServerProofJwk): boolean {
+function verifies(signingInput: string, signature: Uint8Array, jwk: ServerProofJwk, verify?: P256Verify): boolean {
   try {
     const x = base64UrlDecode(jwk.x);
     const y = base64UrlDecode(jwk.y);
@@ -83,7 +85,9 @@ function verifies(signingInput: string, signature: Uint8Array, jwk: ServerProofJ
     point[0] = 0x04;
     point.set(x, 1);
     point.set(y, 33);
-    return p256.verify(signature, utf8(signingInput), point, { prehash: true, lowS: false });
+    const message = utf8(signingInput);
+    if (verify?.(point, message, signature) === true) return true;
+    return p256.verify(signature, message, point, { prehash: true, lowS: false });
   } catch {
     return false;
   }
@@ -94,8 +98,10 @@ export function evaluateServerProof(args: {
   proof: string | undefined;
   sentNonce: string;
   pinned: { keyId: string; jwk: ServerProofJwk } | null;
+  /** An OS ES256 check, for Hermes. Only `true` counts; anything else falls back to noble. */
+  verify?: P256Verify;
 }): ServerProofDecision {
-  const { proof, sentNonce, pinned } = args;
+  const { proof, sentNonce, pinned, verify } = args;
 
   if (!proof) {
     if (pinned) {
@@ -131,13 +137,13 @@ export function evaluateServerProof(args: {
   }
 
   if (pinned) {
-    if (!verifies(parsed.signingInput, parsed.signature, pinned.jwk)) {
+    if (!verifies(parsed.signingInput, parsed.signature, pinned.jwk, verify)) {
       return { action: "block", failure: { reason: "bad_signature", detail: "Proof does not verify against the pinned key." } };
     }
     return { action: "trusted", keyId: parsed.keyId };
   }
 
-  if (!verifies(parsed.signingInput, parsed.signature, parsed.jwk)) {
+  if (!verifies(parsed.signingInput, parsed.signature, parsed.jwk, verify)) {
     return { action: "block", failure: { reason: "bad_signature", detail: "Proof is not self-consistent." } };
   }
   return { action: "pin", keyId: parsed.keyId, jwk: parsed.jwk };
